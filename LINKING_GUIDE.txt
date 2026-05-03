@@ -1,0 +1,216 @@
+; ============================================================
+; LINKING GUIDE - How Modules Work Together
+; ============================================================
+
+REFACTORED CHESS ENGINE ARCHITECTURE
+====================================
+
+External Declarations Flow:
+---------------------------
+
+data.asm (Definitions)
+├─ Defines: board, sideToMove, moveCount, etc.
+└─ Provides: Piece-square tables, messages
+
+        ↓ All other modules EXTERN these
+
+util.asm (Utilities)
+├─ Reads: board, sideToMove
+└─ Provides: isAttacked(), kingSquare(), pieceType(), etc.
+
+        ↓ These are used by board.asm and moves.asm
+
+board.asm (Board Operations)
+├─ Reads: board, sideToMove, movesFrom, movesTo
+├─ Uses: util functions
+└─ Provides: legalMove(), makeMove(), saveState()
+
+        ↓ These are used by moves.asm and eval.asm
+
+moves.asm (Move Generation)
+├─ Reads: board, sideToMove, movesFrom, movesTo
+├─ Uses: board functions, util functions
+└─ Provides: generateAllMoves(), genPawn(), genKnight(), etc.
+
+        ↓ These are used by eval.asm and main.asm
+
+eval.asm (Evaluation & Search)
+├─ Reads: board, pieceValues, pstTable, mirrorTable
+├─ Uses: board functions, moves functions
+└─ Provides: evalPosition(), search()
+
+        ↓ These are used by main.asm
+
+ui.asm (User Interface)
+├─ Reads: board, sideToMove, playerSide, messages
+├─ Uses: util functions (printSquare)
+└─ Provides: displayBoard(), getPlayerMove(), selectSide()
+
+        ↓ These are used by main.asm
+
+main.asm (Entry Point)
+├─ Imports: Everything from all modules
+├─ Uses: All public functions
+└─ Provides: gameLoop(), main()
+
+
+COMPILATION & LINKING ORDER
+============================
+
+Assembly Phase:
+  1. data.asm   → data.obj      (no dependencies)
+  2. util.asm   → util.obj      (depends on data)
+  3. board.asm  → board.obj     (depends on data, util)
+  4. moves.asm  → moves.obj     (depends on data, util, board)
+  5. eval.asm   → eval.obj      (depends on data, board, moves)
+  6. ui.asm     → ui.obj        (depends on data, util)
+  7. main.asm   → main.obj      (depends on all)
+
+Linking Phase:
+  link.exe data.obj util.obj board.obj moves.obj eval.obj ui.obj main.obj
+
+
+SYMBOL RESOLUTION
+=================
+
+During linking, these symbols are resolved:
+
+From main.asm:
+  - Looks for: initBoard, displayBoard, generateAllMoves, search, etc.
+  - Finds in: board.asm, ui.asm, moves.asm, eval.asm
+
+From eval.asm:
+  - Looks for: generateAllMoves, makeMove, saveState, restoreState
+  - Finds in: moves.asm, board.asm
+
+From moves.asm:
+  - Looks for: legalMove, addMove, pieceType, isAttacked
+  - Finds in: board.asm, util.asm
+
+From board.asm:
+  - Looks for: kingSquare, isAttacked, pieceType
+  - Finds in: util.asm
+
+From ui.asm:
+  - Looks for: printSquare
+  - Finds in: util.asm
+
+
+EXTERNAL DATA ACCESS
+====================
+
+All modules access shared data defined in data.asm:
+
+EXTERN board:SBYTE              (in util.asm, moves.asm, eval.asm, ui.asm, board.asm)
+EXTERN sideToMove:SDWORD        (in util.asm, moves.asm, eval.asm, ui.asm, board.asm)
+EXTERN moveCount:DWORD          (in moves.asm, eval.asm)
+EXTERN movesFrom:DWORD          (in board.asm, moves.asm, eval.asm)
+EXTERN movesTo:DWORD            (in board.asm, moves.asm, eval.asm)
+EXTERN bestMoveFrom:DWORD       (in eval.asm, main.asm)
+EXTERN bestMoveTo:DWORD         (in eval.asm, main.asm)
+EXTERN rootDepth:DWORD          (in eval.asm, main.asm)
+EXTERN playerSide:SDWORD        (in ui.asm, main.asm)
+
+
+FUNCTION CALL FLOW DURING GAME
+==============================
+
+main()
+  ├─ initBoard()                   [from board.asm]
+  ├─ selectSide()                  [from ui.asm]
+  ├─ clearScreen()                 [from ui.asm]
+  └─ gameLoop()                    [from main.asm]
+      ├─ displayBoard()            [from ui.asm]
+      ├─ generateAllMoves()        [from moves.asm]
+      │   ├─ genPiece()            [from moves.asm]
+      │   ├─ tryMove()             [from moves.asm]
+      │   ├─ legalMove()           [from board.asm]
+      │   ├─ kingSquare()          [from util.asm]
+      │   └─ isAttacked()          [from util.asm]
+      │
+      ├─ [Player Turn]
+      │   ├─ getPlayerMove()       [from ui.asm]
+      │   ├─ parseMove()           [from ui.asm]
+      │   ├─ checkMoveLegal()      [from ui.asm]
+      │   └─ makeMove()            [from board.asm]
+      │
+      ├─ [Engine Turn]
+      │   ├─ search()              [from eval.asm]
+      │   │   ├─ generateAllMoves() [from moves.asm]
+      │   │   ├─ makeMove()        [from board.asm]
+      │   │   ├─ saveState()       [from board.asm]
+      │   │   ├─ restoreState()    [from board.asm]
+      │   │   └─ evalPosition()    [from eval.asm]
+      │   │
+      │   └─ makeMove()            [from board.asm]
+      │
+      └─ [Repeat until checkmate]
+
+
+MEMORY LAYOUT
+=============
+
+Data Segment (data.asm):
+  0x0000 - board[64]              64 bytes
+  0x0040 - sideToMove              4 bytes
+  0x0044 - movesFrom[256]       1024 bytes
+  0x0444 - movesTo[256]         1024 bytes
+  0x0844 - moveCount              4 bytes
+  0x0848 - Various tables       ~2KB
+
+Code Segment:
+  util.asm functions (public)
+  board.asm functions (public)
+  moves.asm functions (public)
+  eval.asm functions (public)
+  ui.asm functions (public)
+  main.asm functions (public)
+
+
+MODULE INDEPENDENCE
+===================
+
+Each module can be modified independently if:
+
+util.asm modifications:
+  - Safe: Internal logic changes
+  - Dangerous: Signature changes (other modules depend on it)
+
+board.asm modifications:
+  - Safe: Internal logic changes
+  - Dangerous: Function signatures (moves.asm, eval.asm depend)
+
+moves.asm modifications:
+  - Safe: Internal logic changes
+  - Dangerous: Function signatures (eval.asm, main.asm depend)
+
+eval.asm modifications:
+  - Safe: Internal logic and algorithms
+  - Dangerous: Function signatures (main.asm depends)
+
+ui.asm modifications:
+  - Safe: UI display changes
+  - Dangerous: Function signatures (main.asm depends)
+
+
+DEBUGGING TIPS
+==============
+
+1. If linker fails with "unresolved external":
+   - Check spelling of function/symbol names
+   - Verify module is compiled first
+   - Ensure EXTERN declarations match PROC names
+
+2. If assembly fails on specific file:
+   - Check INCLUDE statements
+   - Verify all EXTERN symbols exist in other modules
+   - Look for circular dependencies
+
+3. For runtime errors:
+   - Isolate which module's function is failing
+   - Can be debugged separately if function is self-contained
+   - Use printSquare() for debugging board positions
+
+4. To trace execution:
+   - Add breakpoints in specific modules
+   - Debug single module functions before integration
