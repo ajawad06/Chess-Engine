@@ -181,7 +181,8 @@ drawBoardFrame ENDP
 ; selectSide
 ; Ask player which side to play (1=white, 2=black)
 ; ============================================================
-selectSide PROC USES eax ebx
+selectSide PROC USES eax edx
+    call clearScreen
     mov edx, OFFSET titleMsg
     call WriteString
     call Crlf
@@ -353,15 +354,18 @@ readDone:
     ; Return valid move
     mov eax, tempFrom
     mov ebx, tempTo
+    call displayBoard
     ret
 
 badFormat:
+    call displayBoard
     mov edx, OFFSET invalidMove
     call WriteString
     call Crlf
     jmp moveRetry
 
 badMoveVal:
+    call displayBoard
     mov edx, OFFSET invalidMove
     call WriteString
     call Crlf
